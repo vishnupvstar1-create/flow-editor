@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Plus, RotateCcw } from 'lucide-react';
 import { Canvas } from './components/Canvas';
 import type { FlowEdge, FlowNode, Position, Viewport } from './types/graph';
+import { canConnect } from './utils/graphValidation';
+
 const INITIAL_NODES: FlowNode[] = [
   { id: 'node-1', label: 'Start Trigger', position: { x: 120, y: 180 }, width: 160, height: 64 },
   { id: 'node-2', label: 'Transform Data', position: { x: 420, y: 180 }, width: 160, height: 64 },
@@ -13,13 +15,28 @@ const INITIAL_EDGES: FlowEdge[] = [
 
 export default function App() {
   const [nodes, setNodes] = useState<FlowNode[]>(INITIAL_NODES);
-  const [edges] = useState<FlowEdge[]>(INITIAL_EDGES);
+  const [edges, setEdges] = useState<FlowEdge[]>(INITIAL_EDGES);
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, zoom: 1 });
 
   const handleMoveNode = (nodeId: string, position: Position) => {
     setNodes((prev) =>
       prev.map((node) => (node.id === nodeId ? { ...node, position } : node))
     );
+  };
+
+  const handleConnect = (sourceId: string, targetId: string) => {
+    setEdges((prev) => {
+      if (!canConnect(prev, sourceId, targetId)) return prev;
+
+      return [
+        ...prev,
+        {
+          id: `edge-${sourceId}-${targetId}`,
+          sourceId,
+          targetId,
+        },
+      ];
+    });
   };
 
   const handleAddNode = () => {
@@ -66,6 +83,7 @@ export default function App() {
         edges={edges}
         viewport={viewport}
         onMoveNode={handleMoveNode}
+        onConnect={handleConnect}
         onViewportChange={setViewport}
       />
     </div>

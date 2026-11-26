@@ -13,6 +13,7 @@ interface CanvasProps {
   edges: FlowEdge[];
   viewport: Viewport;
   onMoveNode: (nodeId: string, position: Position) => void;
+  onConnect: (sourceId: string, targetId: string) => void;
   onViewportChange: (viewport: Viewport) => void;
 }
 
@@ -29,20 +30,27 @@ interface PanState {
   originY: number;
 }
 
+interface ConnectingState {
+  sourceId: string;
+  pointerPos: Position;
+}
+
 export const Canvas: React.FC<CanvasProps> = ({
   nodes,
   edges,
   viewport,
   onMoveNode,
+  onConnect,
   onViewportChange,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [draggingNode, setDraggingNode] = useState<DragState | null>(null);
   const [panning, setPanning] = useState<PanState | null>(null);
+  const [connecting, setConnecting] = useState<ConnectingState | null>(null);
 
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
 
-useEffect(() => {
+  useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
 
@@ -91,7 +99,49 @@ useEffect(() => {
     });
   };
 
+  const handleOutputPortPointerDown = (
+    e: React.PointerEvent<SVGCircleElement>,
+    node: FlowNode
+  ) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+
+    const svgRect = svgRef.current?.getBoundingClientRect();
+    if (!svgRect) return;
+
+    setConnecting({
+      sourceId: node.id,
+      pointerPos: screenToCanvas(e.clientX, e.clientY, svgRect, viewport),
+    });
+  };
+
+  const handleInputPortPointerUp = (
+    e: React.PointerEvent<SVGCircleElement>,
+    targetNodeId: string
+  ) => {
+    e.stopPropagation();
+    if (!connecting) return;
+
+    onConnect(connecting.sourceId, targetNodeId);
+    setConnecting(null);
+  };
+
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (connecting) {
+      const svgRect = svgRef.current?.getBoundingClientRect();
+      if (!svgRect) return;
+
+      setConnecting((prev) =>
+        prev
+          ? {
+              ...prev,
+              pointerPos: screenToCanvas(e.clientX, e.clientY, svgRect, viewport),
+            }
+          : null
+      );
+      return;
+    }
+
     if (draggingNode) {
       const svgRect = svgRef.current?.getBoundingClientRect();
       if (!svgRect) return;
@@ -118,16 +168,18 @@ useEffect(() => {
   const handlePointerUp = () => {
     setDraggingNode(null);
     setPanning(null);
+    setConnecting(null);
   };
 
   const gridSize = 24 * viewport.zoom;
+  const connectingSourceNode = connecting ? nodeMap.get(connecting.sourceId) : null;
 
   return (
     <svg
       ref={svgRef}
       data-testid="flow-canvas"
       className={`h-screen w-screen select-none bg-slate-950 ${
-        panning ? 'cursor-grabbing' : 'cursor-grab'
+        panning ? 'cursor-grabbing' : connecting ? 'cursor-crosshair' : 'cursor-grab'
       }`}
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handlePointerMove}
@@ -161,6 +213,7 @@ useEffect(() => {
       <rect width="100%" height="100%" fill="url(#dot-grid)" />
 
       <g transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.zoom})`}>
+        {/* Existing Edges */}
         {edges.map((edge) => {
           const sourceNode = nodeMap.get(edge.sourceId);
           const targetNode = nodeMap.get(edge.targetId);
@@ -184,6 +237,23 @@ useEffect(() => {
           );
         })}
 
+        {/* Live Dashed Preview Line */}
+        {connecting && connectingSourceNode && (
+          <path
+            data-testid="edge-preview"
+            d={getBezierPath(
+              getOutputPortPosition(connectingSourceNode),
+              connecting.pointerPos
+            )}
+            fill="none"
+            stroke="#94a3b8"
+            strokeWidth={2}
+            strokeDasharray="6 4"
+            className="pointer-events-none"
+          />
+        )}
+
+        {/* Nodes */}
         {nodes.map((node) => (
           <g
             key={node.id}
@@ -214,24 +284,30 @@ useEffect(() => {
               {node.label}
             </text>
 
+            {/* Input Port (Left) */}
             <circle
               data-testid={`port-in-${node.id}`}
               cx={0}
               cy={node.height / 2}
-              r={6}
+              r={7}
               fill="#0f172a"
               stroke="#38bdf8"
               strokeWidth={2}
+              className="cursor-crosshair transition-colors hover:fill-sky-400"
+              onPointerUp={(e) => handleInputPortPointerUp(e, node.id)}
             />
 
+            {/* Output Port (Right) */}
             <circle
               data-testid={`port-out-${node.id}`}
               cx={node.width}
               cy={node.height / 2}
-              r={6}
+              r={7}
               fill="#0f172a"
               stroke="#38bdf8"
               strokeWidth={2}
+              className="cursor-crosshair transition-colors hover:fill-sky-400"
+              onPointerDown={(e) => handleOutputPortPointerDown(e, node)}
             />
           </g>
         ))}
