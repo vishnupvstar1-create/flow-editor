@@ -3,6 +3,10 @@ export interface Position {
   y: number;
 }
 
+export type InputPortSide = 'left' | 'top';
+export type OutputPortSide = 'right' | 'bottom';
+export type PortSide = InputPortSide | OutputPortSide;
+
 export interface FlowNode {
   id: string;
   label: string;
@@ -15,6 +19,8 @@ export interface FlowEdge {
   id: string;
   sourceId: string;
   targetId: string;
+  sourcePort?: OutputPortSide;
+  targetPort?: InputPortSide;
 }
 
 export interface Viewport {

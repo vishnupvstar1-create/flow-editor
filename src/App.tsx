@@ -5,10 +5,13 @@ import { useHistory } from './hooks/useHistory';
 import type {
   FlowNode,
   GraphState,
+  InputPortSide,
+  OutputPortSide,
   Position,
   Selection,
   Viewport,
 } from './types/graph';
+import { getFitViewport } from './utils/geometry';
 import { canConnect } from './utils/graphValidation';
 
 const INITIAL_GRAPH: GraphState = {
@@ -31,7 +34,16 @@ export default function App() {
     canRedo,
   } = useHistory<GraphState>(INITIAL_GRAPH);
 
-  const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, zoom: 1 });
+  const [viewport, setViewport] = useState<Viewport>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      return getFitViewport(
+        INITIAL_GRAPH.nodes,
+        window.innerWidth,
+        window.innerHeight
+      );
+    }
+    return { x: 0, y: 0, zoom: 1 };
+  });
   const [selection, setSelection] = useState<Selection>(null);
   const dragSnapshotRef = useRef<GraphState | null>(null);
 
@@ -55,7 +67,12 @@ export default function App() {
     dragSnapshotRef.current = null;
   };
 
-  const handleConnect = (sourceId: string, targetId: string) => {
+  const handleConnect = (
+    sourceId: string,
+    targetId: string,
+    sourcePort: OutputPortSide,
+    targetPort: InputPortSide
+  ) => {
     setGraph((prev) => {
       if (!canConnect(prev.edges, sourceId, targetId)) return prev;
 
@@ -67,6 +84,8 @@ export default function App() {
             id: `edge-${sourceId}-${targetId}`,
             sourceId,
             targetId,
+            sourcePort,
+            targetPort,
           },
         ],
       };
@@ -165,12 +184,14 @@ export default function App() {
   }, [undo, redo, selection, handleDeleteSelected]);
 
   const handleResetView = () => {
-    setViewport({ x: 0, y: 0, zoom: 1 });
+    setViewport(
+      getFitViewport(graph.nodes, window.innerWidth, window.innerHeight)
+    );
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden">
-      <div className="absolute top-4 left-4 z-10 flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-2 shadow-lg backdrop-blur">
+    <div className="relative h-dvh w-screen overflow-hidden">
+      <div className="absolute top-3 left-3 z-10 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-2 shadow-lg backdrop-blur">
         <button
           onClick={handleAddNode}
           className="flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-sm font-medium text-slate-950 hover:bg-sky-400"

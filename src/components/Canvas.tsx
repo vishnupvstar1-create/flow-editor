@@ -2,14 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import type {
   FlowEdge,
   FlowNode,
+  InputPortSide,
+  OutputPortSide,
   Position,
   Selection,
   Viewport,
 } from '../types/graph';
 import {
   getBezierPath,
-  getInputPortPosition,
-  getOutputPortPosition,
+  getPortPosition,
   screenToCanvas,
   zoomTowardsPoint,
 } from '../utils/geometry';
@@ -24,7 +25,12 @@ interface CanvasProps {
   onMoveNode: (nodeId: string, position: Position) => void;
   onNodeDragEnd: (didMove: boolean) => void;
   onRenameNode: (nodeId: string, label: string) => void;
-  onConnect: (sourceId: string, targetId: string) => void;
+  onConnect: (
+    sourceId: string,
+    targetId: string,
+    sourcePort: OutputPortSide,
+    targetPort: InputPortSide
+  ) => void;
   onViewportChange: (viewport: Viewport) => void;
 }
 
@@ -44,6 +50,7 @@ interface PanState {
 
 interface ConnectingState {
   sourceId: string;
+  sourcePort: OutputPortSide;
   pointerPos: Position;
 }
 
@@ -165,7 +172,8 @@ export const Canvas: React.FC<CanvasProps> = ({
 
   const handleOutputPortPointerDown = (
     e: React.PointerEvent<SVGCircleElement>,
-    node: FlowNode
+    node: FlowNode,
+    sourcePort: OutputPortSide
   ) => {
     e.stopPropagation();
     if (e.button !== 0) return;
@@ -175,21 +183,22 @@ export const Canvas: React.FC<CanvasProps> = ({
 
     setConnecting({
       sourceId: node.id,
+      sourcePort,
       pointerPos: screenToCanvas(e.clientX, e.clientY, svgRect, viewport),
     });
   };
 
   const handleInputPortPointerUp = (
     e: React.PointerEvent<SVGCircleElement>,
-    targetNodeId: string
+    targetNodeId: string,
+    targetPort: InputPortSide
   ) => {
     e.stopPropagation();
     if (!connecting) return;
 
-    onConnect(connecting.sourceId, targetNodeId);
+    onConnect(connecting.sourceId, targetNodeId, connecting.sourcePort, targetPort);
     setConnecting(null);
   };
-
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (connecting) {
       const svgRect = svgRef.current?.getBoundingClientRect();
@@ -249,7 +258,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     <svg
       ref={svgRef}
       data-testid="flow-canvas"
-      className={`h-screen w-screen select-none bg-slate-950 ${
+      className={`h-screen w-screen touch-none select-none bg-slate-950 ${
         panning ? 'cursor-grabbing' : connecting ? 'cursor-crosshair' : 'cursor-grab'
       }`}
       onPointerDown={handleCanvasPointerDown}
@@ -295,17 +304,21 @@ export const Canvas: React.FC<CanvasProps> = ({
       <rect width="100%" height="100%" fill="url(#dot-grid)" />
 
       <g transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.zoom})`}>
-        {/* Existing Edges */}
+       {/* Existing Edges */}
         {edges.map((edge) => {
           const sourceNode = nodeMap.get(edge.sourceId);
           const targetNode = nodeMap.get(edge.targetId);
           if (!sourceNode || !targetNode) return null;
 
+          const sourceSide = edge.sourcePort ?? 'right';
+          const targetSide = edge.targetPort ?? 'left';
           const isSelected =
             selection?.type === 'edge' && selection.id === edge.id;
           const d = getBezierPath(
-            getOutputPortPosition(sourceNode),
-            getInputPortPosition(targetNode)
+            getPortPosition(sourceNode, sourceSide),
+            getPortPosition(targetNode, targetSide),
+            sourceSide,
+            targetSide
           );
 
           return (
@@ -339,8 +352,10 @@ export const Canvas: React.FC<CanvasProps> = ({
           <path
             data-testid="edge-preview"
             d={getBezierPath(
-              getOutputPortPosition(connectingSourceNode),
-              connecting.pointerPos
+              getPortPosition(connectingSourceNode, connecting.sourcePort),
+              connecting.pointerPos,
+              connecting.sourcePort,
+              connecting.sourcePort === 'bottom' ? 'top' : 'left'
             )}
             fill="none"
             stroke="#94a3b8"
@@ -349,7 +364,6 @@ export const Canvas: React.FC<CanvasProps> = ({
             className="pointer-events-none"
           />
         )}
-
         {/* Nodes */}
         {nodes.map((node) => {
           const isSelected =
@@ -419,7 +433,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                 </text>
               )}
 
-              {/* Input Port (Left) */}
+             {/* Input Port (Left) */}
               <circle
                 data-testid={`port-in-${node.id}`}
                 cx={0}
@@ -429,7 +443,20 @@ export const Canvas: React.FC<CanvasProps> = ({
                 stroke="#38bdf8"
                 strokeWidth={2}
                 className="cursor-crosshair transition-colors hover:fill-sky-400"
-                onPointerUp={(e) => handleInputPortPointerUp(e, node.id)}
+                onPointerUp={(e) => handleInputPortPointerUp(e, node.id, 'left')}
+              />
+
+              {/* Input Port (Top) */}
+              <circle
+                data-testid={`port-in-top-${node.id}`}
+                cx={node.width / 2}
+                cy={0}
+                r={7}
+                fill="#0f172a"
+                stroke="#38bdf8"
+                strokeWidth={2}
+                className="cursor-crosshair transition-colors hover:fill-sky-400"
+                onPointerUp={(e) => handleInputPortPointerUp(e, node.id, 'top')}
               />
 
               {/* Output Port (Right) */}
@@ -442,7 +469,20 @@ export const Canvas: React.FC<CanvasProps> = ({
                 stroke="#38bdf8"
                 strokeWidth={2}
                 className="cursor-crosshair transition-colors hover:fill-sky-400"
-                onPointerDown={(e) => handleOutputPortPointerDown(e, node)}
+                onPointerDown={(e) => handleOutputPortPointerDown(e, node, 'right')}
+              />
+
+              {/* Output Port (Bottom) */}
+              <circle
+                data-testid={`port-out-bottom-${node.id}`}
+                cx={node.width / 2}
+                cy={node.height}
+                r={7}
+                fill="#0f172a"
+                stroke="#38bdf8"
+                strokeWidth={2}
+                className="cursor-crosshair transition-colors hover:fill-sky-400"
+                onPointerDown={(e) => handleOutputPortPointerDown(e, node, 'bottom')}
               />
             </g>
           );
