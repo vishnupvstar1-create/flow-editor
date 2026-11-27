@@ -22,3 +22,13 @@ export interface Viewport {
   y: number;
   zoom: number;
 }
+
+export interface GraphState {
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+}
+
+export type Selection =
+  | { type: 'node'; id: string }
+  | { type: 'edge'; id: string }
+  | null;

@@ -1,46 +1,80 @@
-import { useState } from 'react';
-import { Plus, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Plus, Redo2, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import { Canvas } from './components/Canvas';
-import type { FlowEdge, FlowNode, Position, Viewport } from './types/graph';
+import { useHistory } from './hooks/useHistory';
+import type {
+  FlowNode,
+  GraphState,
+  Position,
+  Selection,
+  Viewport,
+} from './types/graph';
 import { canConnect } from './utils/graphValidation';
 
-const INITIAL_NODES: FlowNode[] = [
-  { id: 'node-1', label: 'Start Trigger', position: { x: 120, y: 180 }, width: 160, height: 64 },
-  { id: 'node-2', label: 'Transform Data', position: { x: 420, y: 180 }, width: 160, height: 64 },
-];
-
-const INITIAL_EDGES: FlowEdge[] = [
-  { id: 'edge-1', sourceId: 'node-1', targetId: 'node-2' },
-];
+const INITIAL_GRAPH: GraphState = {
+  nodes: [
+    { id: 'node-1', label: 'Start Trigger', position: { x: 120, y: 180 }, width: 160, height: 64 },
+    { id: 'node-2', label: 'Transform Data', position: { x: 420, y: 180 }, width: 160, height: 64 },
+  ],
+  edges: [{ id: 'edge-1', sourceId: 'node-1', targetId: 'node-2' }],
+};
 
 export default function App() {
-  const [nodes, setNodes] = useState<FlowNode[]>(INITIAL_NODES);
-  const [edges, setEdges] = useState<FlowEdge[]>(INITIAL_EDGES);
+  const {
+    state: graph,
+    set: setGraph,
+    setSilent: setGraphSilent,
+    commitSnapshot,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+  } = useHistory<GraphState>(INITIAL_GRAPH);
+
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, zoom: 1 });
+  const [selection, setSelection] = useState<Selection>(null);
+  const dragSnapshotRef = useRef<GraphState | null>(null);
+
+  const handleNodeDragStart = () => {
+    dragSnapshotRef.current = graph;
+  };
 
   const handleMoveNode = (nodeId: string, position: Position) => {
-    setNodes((prev) =>
-      prev.map((node) => (node.id === nodeId ? { ...node, position } : node))
-    );
+    setGraphSilent((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((node) =>
+        node.id === nodeId ? { ...node, position } : node
+      ),
+    }));
+  };
+
+  const handleNodeDragEnd = (didMove: boolean) => {
+    if (didMove && dragSnapshotRef.current) {
+      commitSnapshot(dragSnapshotRef.current);
+    }
+    dragSnapshotRef.current = null;
   };
 
   const handleConnect = (sourceId: string, targetId: string) => {
-    setEdges((prev) => {
-      if (!canConnect(prev, sourceId, targetId)) return prev;
+    setGraph((prev) => {
+      if (!canConnect(prev.edges, sourceId, targetId)) return prev;
 
-      return [
+      return {
         ...prev,
-        {
-          id: `edge-${sourceId}-${targetId}`,
-          sourceId,
-          targetId,
-        },
-      ];
+        edges: [
+          ...prev.edges,
+          {
+            id: `edge-${sourceId}-${targetId}`,
+            sourceId,
+            targetId,
+          },
+        ],
+      };
     });
   };
 
   const handleAddNode = () => {
-    const nextNumber = nodes.length + 1;
+    const nextNumber = graph.nodes.length + 1;
     const newNode: FlowNode = {
       id: `node-${Date.now()}`,
       label: `Step ${nextNumber}`,
@@ -51,8 +85,75 @@ export default function App() {
       width: 160,
       height: 64,
     };
-    setNodes((prev) => [...prev, newNode]);
+
+    setGraph((prev) => ({
+      ...prev,
+      nodes: [...prev.nodes, newNode],
+    }));
   };
+
+  const handleDeleteSelected = useCallback(() => {
+    if (!selection) return;
+
+    setGraph((prev) => {
+      if (selection.type === 'node') {
+        return {
+          nodes: prev.nodes.filter((n) => n.id !== selection.id),
+          edges: prev.edges.filter(
+            (e) => e.sourceId !== selection.id && e.targetId !== selection.id
+          ),
+        };
+      }
+
+      return {
+        ...prev,
+        edges: prev.edges.filter((e) => e.id !== selection.id),
+      };
+    });
+
+    setSelection(null);
+  }, [selection, setGraph]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      const isMod = e.ctrlKey || e.metaKey;
+
+      if (isMod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          redo();
+        } else {
+          undo();
+        }
+        return;
+      }
+
+      if (isMod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selection) {
+          e.preventDefault();
+          handleDeleteSelected();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [undo, redo, selection, handleDeleteSelected]);
 
   const handleResetView = () => {
     setViewport({ x: 0, y: 0, zoom: 1 });
@@ -69,6 +170,40 @@ export default function App() {
           Add Node
         </button>
 
+        <div className="h-5 w-px bg-slate-700" />
+
+        <button
+          onClick={undo}
+          disabled={!canUndo}
+          title="Undo (Ctrl+Z)"
+          aria-label="Undo"
+          className="rounded-lg border border-slate-700 p-1.5 text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Undo2 className="h-4 w-4" />
+        </button>
+
+        <button
+          onClick={redo}
+          disabled={!canRedo}
+          title="Redo (Ctrl+Shift+Z)"
+          aria-label="Redo"
+          className="rounded-lg border border-slate-700 p-1.5 text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Redo2 className="h-4 w-4" />
+        </button>
+
+        <button
+          onClick={handleDeleteSelected}
+          disabled={!selection}
+          title="Delete selected (Del)"
+          aria-label="Delete selected"
+          className="rounded-lg border border-slate-700 p-1.5 text-rose-400 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+
+        <div className="h-5 w-px bg-slate-700" />
+
         <button
           onClick={handleResetView}
           className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-800"
@@ -79,10 +214,14 @@ export default function App() {
       </div>
 
       <Canvas
-        nodes={nodes}
-        edges={edges}
+        nodes={graph.nodes}
+        edges={graph.edges}
         viewport={viewport}
+        selection={selection}
+        onSelect={setSelection}
+        onNodeDragStart={handleNodeDragStart}
         onMoveNode={handleMoveNode}
+        onNodeDragEnd={handleNodeDragEnd}
         onConnect={handleConnect}
         onViewportChange={setViewport}
       />
