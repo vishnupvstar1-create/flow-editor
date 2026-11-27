@@ -92,6 +92,15 @@ export default function App() {
     }));
   };
 
+  const handleRenameNode = (nodeId: string, label: string) => {
+    setGraph((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((node) =>
+        node.id === nodeId ? { ...node, label } : node
+      ),
+    }));
+  };
+
   const handleDeleteSelected = useCallback(() => {
     if (!selection) return;
 
@@ -213,7 +222,7 @@ export default function App() {
         </button>
       </div>
 
-      <Canvas
+     <Canvas
         nodes={graph.nodes}
         edges={graph.edges}
         viewport={viewport}
@@ -222,6 +231,7 @@ export default function App() {
         onNodeDragStart={handleNodeDragStart}
         onMoveNode={handleMoveNode}
         onNodeDragEnd={handleNodeDragEnd}
+        onRenameNode={handleRenameNode}
         onConnect={handleConnect}
         onViewportChange={setViewport}
       />

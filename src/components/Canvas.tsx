@@ -23,6 +23,7 @@ interface CanvasProps {
   onNodeDragStart: () => void;
   onMoveNode: (nodeId: string, position: Position) => void;
   onNodeDragEnd: (didMove: boolean) => void;
+  onRenameNode: (nodeId: string, label: string) => void;
   onConnect: (sourceId: string, targetId: string) => void;
   onViewportChange: (viewport: Viewport) => void;
 }
@@ -55,13 +56,18 @@ export const Canvas: React.FC<CanvasProps> = ({
   onNodeDragStart,
   onMoveNode,
   onNodeDragEnd,
+  onRenameNode,
   onConnect,
   onViewportChange,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const skipBlurCommitRef = useRef(false);
+
   const [draggingNode, setDraggingNode] = useState<DragState | null>(null);
   const [panning, setPanning] = useState<PanState | null>(null);
   const [connecting, setConnecting] = useState<ConnectingState | null>(null);
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [draftLabel, setDraftLabel] = useState('');
 
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
 
@@ -83,6 +89,30 @@ export const Canvas: React.FC<CanvasProps> = ({
     return () => svg.removeEventListener('wheel', handleWheel);
   }, [viewport, onViewportChange]);
 
+  const startEditing = (node: FlowNode) => {
+    skipBlurCommitRef.current = false;
+    setEditingNodeId(node.id);
+    setDraftLabel(node.label);
+  };
+
+  const commitRename = (node: FlowNode) => {
+    if (skipBlurCommitRef.current) {
+      skipBlurCommitRef.current = false;
+      return;
+    }
+
+    const trimmed = draftLabel.trim();
+    if (trimmed && trimmed !== node.label) {
+      onRenameNode(node.id, trimmed);
+    }
+    setEditingNodeId(null);
+  };
+
+  const cancelRename = () => {
+    skipBlurCommitRef.current = true;
+    setEditingNodeId(null);
+  };
+
   const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
     onSelect(null);
@@ -99,6 +129,11 @@ export const Canvas: React.FC<CanvasProps> = ({
     e: React.PointerEvent<SVGGElement>,
     node: FlowNode
   ) => {
+    if (editingNodeId === node.id) {
+      e.stopPropagation();
+      return;
+    }
+
     e.stopPropagation();
     if (e.button !== 0) return;
 
@@ -275,7 +310,6 @@ export const Canvas: React.FC<CanvasProps> = ({
 
           return (
             <g key={edge.id}>
-              {/* Wide invisible hit target for easier clicking */}
               <path
                 d={d}
                 fill="none"
@@ -320,6 +354,7 @@ export const Canvas: React.FC<CanvasProps> = ({
         {nodes.map((node) => {
           const isSelected =
             selection?.type === 'node' && selection.id === node.id;
+          const isEditing = editingNodeId === node.id;
 
           return (
             <g
@@ -329,28 +364,60 @@ export const Canvas: React.FC<CanvasProps> = ({
               transform={`translate(${node.position.x}, ${node.position.y})`}
               className="cursor-move"
               onPointerDown={(e) => handleNodePointerDown(e, node)}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                startEditing(node);
+              }}
             >
               <rect
                 width={node.width}
                 height={node.height}
                 rx={10}
                 fill="#1e293b"
-                stroke={isSelected ? '#38bdf8' : '#475569'}
-                strokeWidth={isSelected ? 2.5 : 1.5}
+                stroke={isSelected || isEditing ? '#38bdf8' : '#475569'}
+                strokeWidth={isSelected || isEditing ? 2.5 : 1.5}
               />
 
-              <text
-                x={node.width / 2}
-                y={node.height / 2}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                fill="#f8fafc"
-                fontSize={14}
-                fontWeight={500}
-                className="pointer-events-none"
-              >
-                {node.label}
-              </text>
+              {isEditing ? (
+                <foreignObject
+                  x={10}
+                  y={12}
+                  width={node.width - 20}
+                  height={node.height - 24}
+                >
+                  <input
+                    data-testid={`node-input-${node.id}`}
+                    type="text"
+                    value={draftLabel}
+                    autoFocus
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => setDraftLabel(e.target.value)}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onBlur={() => commitRename(node)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitRename(node);
+                      } else if (e.key === 'Escape') {
+                        cancelRename();
+                      }
+                    }}
+                    className="h-full w-full rounded bg-slate-900 px-2 text-center text-sm font-medium text-slate-50 outline-none ring-1 ring-sky-400"
+                  />
+                </foreignObject>
+              ) : (
+                <text
+                  x={node.width / 2}
+                  y={node.height / 2}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill="#f8fafc"
+                  fontSize={14}
+                  fontWeight={500}
+                  className="pointer-events-none"
+                >
+                  {node.label}
+                </text>
+              )}
 
               {/* Input Port (Left) */}
               <circle
