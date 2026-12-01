@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, Redo2, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import {
+  Download,
+  FolderOpen,
+  Plus,
+  Redo2,
+  RotateCcw,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { Canvas } from './components/Canvas';
 import { useHistory } from './hooks/useHistory';
 import type {
@@ -13,6 +21,12 @@ import type {
 } from './types/graph';
 import { getFitViewport } from './utils/geometry';
 import { canConnect } from './utils/graphValidation';
+import {
+  downloadGraphJson,
+  isValidGraphState,
+  loadSavedGraph,
+  saveGraphToStorage,
+} from './utils/storage';
 
 const INITIAL_GRAPH: GraphState = {
   nodes: [
@@ -32,7 +46,9 @@ export default function App() {
     redo,
     canUndo,
     canRedo,
-  } = useHistory<GraphState>(INITIAL_GRAPH);
+  } = useHistory<GraphState>(loadSavedGraph() ?? INITIAL_GRAPH);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [viewport, setViewport] = useState<Viewport>(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 640) {
@@ -142,6 +158,42 @@ export default function App() {
     setSelection(null);
   }, [selection, setGraph]);
 
+  const handleSaveFile = () => {
+    downloadGraphJson(graph);
+  };
+
+  const handleOpenFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed: unknown = JSON.parse(reader.result as string);
+        if (!isValidGraphState(parsed)) {
+          window.alert('Invalid flowchart JSON file.');
+          return;
+        }
+
+        setGraph(() => parsed);
+        setSelection(null);
+        setViewport(
+          getFitViewport(parsed.nodes, window.innerWidth, window.innerHeight)
+        );
+      } catch {
+        window.alert('Could not read the selected file.');
+      }
+    };
+    reader.readAsText(file);
+
+    // Reset input so opening the same file twice still triggers onChange
+    e.target.value = '';
+  };
+
+  useEffect(() => {
+    saveGraphToStorage(graph);
+  }, [graph]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -241,6 +293,34 @@ export default function App() {
           <RotateCcw className="h-4 w-4" />
           Reset ({Math.round(viewport.zoom * 100)}%)
         </button>
+
+        <div className="h-5 w-px bg-slate-700" />
+
+        <button
+          onClick={handleSaveFile}
+          title="Save flowchart as JSON"
+          className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-800"
+        >
+          <Download className="h-4 w-4" />
+          <span className="hidden sm:inline">Save</span>
+        </button>
+
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          title="Open saved JSON flowchart"
+          className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-800"
+        >
+          <FolderOpen className="h-4 w-4" />
+          <span className="hidden sm:inline">Open</span>
+        </button>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleOpenFile}
+          className="hidden"
+        />
       </div>
 
      <Canvas
