@@ -2,10 +2,6 @@ import type { GraphState } from '../types/graph';
 
 const STORAGE_KEY = 'flow-editor-graph-v1';
 
-/**
- * Runtime type guard so opening an invalid or corrupted JSON file
- * never crashes the editor.
- */
 export function isValidGraphState(data: unknown): data is GraphState {
   if (!data || typeof data !== 'object') return false;
   const candidate = data as Record<string, unknown>;
@@ -14,14 +10,22 @@ export function isValidGraphState(data: unknown): data is GraphState {
     return false;
   }
 
-  const nodesValid = candidate.nodes.every(
-    (n) =>
-      n &&
-      typeof n === 'object' &&
-      typeof (n as Record<string, unknown>).id === 'string' &&
-      typeof (n as Record<string, unknown>).label === 'string' &&
-      typeof (n as Record<string, unknown>).position === 'object'
-  );
+const nodesValid = candidate.nodes.every((n) => {
+    if (!n || typeof n !== 'object') return false;
+    const node = n as Record<string, unknown>;
+    const pos = node.position as Record<string, unknown> | null;
+
+    return (
+      typeof node.id === 'string' &&
+      typeof node.label === 'string' &&
+      typeof node.width === 'number' &&
+      typeof node.height === 'number' &&
+      pos !== null &&
+      typeof pos === 'object' &&
+      typeof pos.x === 'number' &&
+      typeof pos.y === 'number'
+    );
+  });
 
   const edgesValid = candidate.edges.every(
     (e) =>
