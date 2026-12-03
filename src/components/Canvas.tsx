@@ -510,9 +510,10 @@ export const Canvas: React.FC<CanvasProps> = ({
                 </text>
               )}
 
-              {/* Input Port (Left) */}
+             {/* Input Port (Left) */}
               <g>
                 <circle
+                  data-testid={`port-in-${node.id}`}
                   cx={0}
                   cy={node.height / 2}
                   r={18}
@@ -522,7 +523,6 @@ export const Canvas: React.FC<CanvasProps> = ({
                   onPointerUp={(e) => handleInputPortPointerUp(e, node.id, 'left')}
                 />
                 <circle
-                  data-testid={`port-in-${node.id}`}
                   cx={0}
                   cy={node.height / 2}
                   r={7}
@@ -536,6 +536,7 @@ export const Canvas: React.FC<CanvasProps> = ({
               {/* Input Port (Top) */}
               <g>
                 <circle
+                  data-testid={`port-in-top-${node.id}`}
                   cx={node.width / 2}
                   cy={0}
                   r={18}
@@ -545,7 +546,6 @@ export const Canvas: React.FC<CanvasProps> = ({
                   onPointerUp={(e) => handleInputPortPointerUp(e, node.id, 'top')}
                 />
                 <circle
-                  data-testid={`port-in-top-${node.id}`}
                   cx={node.width / 2}
                   cy={0}
                   r={7}
@@ -559,6 +559,7 @@ export const Canvas: React.FC<CanvasProps> = ({
               {/* Output Port (Right) */}
               <g>
                 <circle
+                  data-testid={`port-out-${node.id}`}
                   cx={node.width}
                   cy={node.height / 2}
                   r={18}
@@ -567,7 +568,6 @@ export const Canvas: React.FC<CanvasProps> = ({
                   onPointerDown={(e) => handleOutputPortPointerDown(e, node, 'right')}
                 />
                 <circle
-                  data-testid={`port-out-${node.id}`}
                   cx={node.width}
                   cy={node.height / 2}
                   r={7}
@@ -585,6 +585,7 @@ export const Canvas: React.FC<CanvasProps> = ({
               {/* Output Port (Bottom) */}
               <g>
                 <circle
+                  data-testid={`port-out-bottom-${node.id}`}
                   cx={node.width / 2}
                   cy={node.height}
                   r={18}
@@ -593,7 +594,6 @@ export const Canvas: React.FC<CanvasProps> = ({
                   onPointerDown={(e) => handleOutputPortPointerDown(e, node, 'bottom')}
                 />
                 <circle
-                  data-testid={`port-out-bottom-${node.id}`}
                   cx={node.width / 2}
                   cy={node.height}
                   r={7}
