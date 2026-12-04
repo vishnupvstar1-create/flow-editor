@@ -10,3 +10,13 @@ body,
   overflow: hidden;
   background-color: #020617;
 }
+
+@keyframes flowDash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.animate-flow-dash {
+  animation: flowDash 0.7s linear infinite;
+}

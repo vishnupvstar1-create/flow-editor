@@ -32,6 +32,8 @@ interface CanvasProps {
     targetPort: InputPortSide
   ) => void;
   onViewportChange: (viewport: Viewport) => void;
+  activeNodeId?: string | null;
+  activeEdgeIds?: string[];
 }
 
 interface DragState {
@@ -69,6 +71,8 @@ export const Canvas: React.FC<CanvasProps> = ({
   onRenameNode,
   onConnect,
   onViewportChange,
+  activeNodeId = null,
+  activeEdgeIds = [],
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const skipBlurCommitRef = useRef(false);
@@ -307,7 +311,7 @@ export const Canvas: React.FC<CanvasProps> = ({
         }
         setConnecting(null);
       }
-      // If !hasMoved, it was a tap: keep connecting active so the user can tap an input port
+      // If !hasMoved, keep connecting active so a second tap on an input port completes the link
       return;
     }
 
@@ -390,6 +394,7 @@ export const Canvas: React.FC<CanvasProps> = ({
           const targetSide = edge.targetPort ?? 'left';
           const isSelected =
             selection?.type === 'edge' && selection.id === edge.id;
+          const isActiveEdge = activeEdgeIds.includes(edge.id);
           const d = getBezierPath(
             getPortPosition(sourceNode, sourceSide),
             getPortPosition(targetNode, targetSide),
@@ -419,6 +424,16 @@ export const Canvas: React.FC<CanvasProps> = ({
                 }
                 className="pointer-events-none"
               />
+              {isActiveEdge && (
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="#10b981"
+                  strokeWidth={3.5}
+                  strokeDasharray="8 4"
+                  className="animate-flow-dash pointer-events-none"
+                />
+              )}
             </g>
           );
         })}
@@ -446,6 +461,9 @@ export const Canvas: React.FC<CanvasProps> = ({
           const isSelected =
             selection?.type === 'node' && selection.id === node.id;
           const isEditing = editingNodeId === node.id;
+          const isRunning = activeNodeId === node.id;
+          const accentColor = node.color ?? '#38bdf8';
+          const hasBadge = Boolean(isRunning || node.nodeType);
 
           return (
             <g
@@ -460,14 +478,60 @@ export const Canvas: React.FC<CanvasProps> = ({
                 startEditing(node);
               }}
             >
+              {isRunning && (
+                <rect
+                  x={-5}
+                  y={-5}
+                  width={node.width + 10}
+                  height={node.height + 10}
+                  rx={14}
+                  fill="none"
+                  stroke="#10b981"
+                  strokeWidth={2.5}
+                  className="animate-pulse pointer-events-none"
+                />
+              )}
+
               <rect
                 width={node.width}
                 height={node.height}
                 rx={10}
                 fill="#1e293b"
-                stroke={isSelected || isEditing ? '#38bdf8' : '#475569'}
-                strokeWidth={isSelected || isEditing ? 2.5 : 1.5}
+                stroke={
+                  isRunning
+                    ? '#10b981'
+                    : isSelected || isEditing
+                      ? accentColor
+                      : '#475569'
+                }
+                strokeWidth={isRunning || isSelected || isEditing ? 2.5 : 1.5}
               />
+
+              {/* Left Color Accent Strip */}
+              <rect
+                x={0}
+                y={8}
+                width={4}
+                height={node.height - 16}
+                rx={2}
+                fill={isRunning ? '#10b981' : accentColor}
+                className="pointer-events-none"
+              />
+
+              {hasBadge && (
+                <text
+                  x={node.width / 2}
+                  y={13}
+                  textAnchor="middle"
+                  fill={isRunning ? '#34d399' : accentColor}
+                  fontSize={9}
+                  fontWeight={700}
+                  letterSpacing="0.06em"
+                  className="pointer-events-none uppercase"
+                >
+                  {isRunning ? 'RUNNING' : node.nodeType}
+                </text>
+              )}
 
               {isEditing ? (
                 <foreignObject
@@ -498,7 +562,7 @@ export const Canvas: React.FC<CanvasProps> = ({
               ) : (
                 <text
                   x={node.width / 2}
-                  y={node.height / 2}
+                  y={hasBadge ? node.height / 2 + 5 : node.height / 2}
                   textAnchor="middle"
                   dominantBaseline="middle"
                   fill="#f8fafc"
@@ -510,7 +574,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                 </text>
               )}
 
-             {/* Input Port (Left) */}
+              {/* Input Port (Left) */}
               <g>
                 <circle
                   data-testid={`port-in-${node.id}`}

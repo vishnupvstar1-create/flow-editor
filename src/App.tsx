@@ -4,13 +4,16 @@ import {
   Download,
   FilePlus2,
   FolderOpen,
+  Play,
   Plus,
   Redo2,
   RotateCcw,
+  Square,
   Trash2,
   Undo2,
 } from 'lucide-react';
 import { Canvas } from './components/Canvas';
+import { NodeInspectorPanel } from './components/NodeInspectorPanel';
 import { SavedFlowsModal } from './components/SavedFlowsModal';
 import { useHistory } from './hooks/useHistory';
 import type {
@@ -22,6 +25,7 @@ import type {
   Selection,
   Viewport,
 } from './types/graph';
+import { buildExecutionSteps, type ExecutionStep } from './utils/execution';
 import { getFitViewport } from './utils/geometry';
 import { canConnect } from './utils/graphValidation';
 import {
@@ -39,6 +43,8 @@ const INITIAL_GRAPH: GraphState = {
       position: { x: 120, y: 180 },
       width: 160,
       height: 64,
+      nodeType: 'trigger',
+      color: '#10b981',
     },
     {
       id: 'node-2',
@@ -46,6 +52,8 @@ const INITIAL_GRAPH: GraphState = {
       position: { x: 420, y: 180 },
       width: 160,
       height: 64,
+      nodeType: 'action',
+      color: '#38bdf8',
     },
   ],
   edges: [
@@ -86,12 +94,30 @@ export default function App() {
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
   const [activeFlowName, setActiveFlowName] = useState<string>('Untitled Flowchart');
 
+  const [executionSteps, setExecutionSteps] = useState<ExecutionStep[]>([]);
+  const [activeStepIndex, setActiveStepIndex] = useState<number | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragStartGraphRef = useRef<GraphState | null>(null);
 
   useEffect(() => {
     saveGraphToStorage(graph);
   }, [graph]);
+
+  useEffect(() => {
+    if (activeStepIndex === null) return;
+
+    const timer = window.setTimeout(() => {
+      if (activeStepIndex + 1 < executionSteps.length) {
+        setActiveStepIndex(activeStepIndex + 1);
+      } else {
+        setActiveStepIndex(null);
+        setExecutionSteps([]);
+      }
+    }, 950);
+
+    return () => window.clearTimeout(timer);
+  }, [activeStepIndex, executionSteps]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -145,6 +171,20 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selection, setGraph, undo, redo]);
 
+  const handleToggleSimulation = () => {
+    if (activeStepIndex !== null) {
+      setActiveStepIndex(null);
+      setExecutionSteps([]);
+      return;
+    }
+
+    const steps = buildExecutionSteps(graph);
+    if (steps.length === 0) return;
+    setSelection(null);
+    setExecutionSteps(steps);
+    setActiveStepIndex(0);
+  };
+
   const handleAddNode = () => {
     const nextIndex = graph.nodes.length + 1;
     const newNode: FlowNode = {
@@ -156,6 +196,8 @@ export default function App() {
       },
       width: 160,
       height: 64,
+      nodeType: 'action',
+      color: '#38bdf8',
     };
 
     setGraph((prev) => ({
@@ -172,8 +214,12 @@ export default function App() {
       position: { x: 160, y: 180 },
       width: 160,
       height: 64,
+      nodeType: 'trigger',
+      color: '#10b981',
     };
 
+    setActiveStepIndex(null);
+    setExecutionSteps([]);
     setGraph(() => ({ nodes: [starterNode], edges: [] }));
     setActiveFlowId(null);
     setActiveFlowName('Untitled Flowchart');
@@ -183,31 +229,43 @@ export default function App() {
     );
   };
 
-const handleNodeDragStart = () => {
-  dragStartGraphRef.current = graph;
-};
+  const handleNodeDragStart = () => {
+    dragStartGraphRef.current = graph;
+  };
 
-const handleMoveNode = (nodeId: string, position: Position) => {
-  setGraphSilent((prev) => ({
-    ...prev,
-    nodes: prev.nodes.map((node) =>
-      node.id === nodeId ? { ...node, position } : node
-    ),
-  }));
-};
+  const handleMoveNode = (nodeId: string, position: Position) => {
+    setGraphSilent((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((node) =>
+        node.id === nodeId ? { ...node, position } : node
+      ),
+    }));
+  };
 
-const handleNodeDragEnd = (didMove: boolean) => {
-  if (didMove && dragStartGraphRef.current) {
-    commitSnapshot(dragStartGraphRef.current);
-  }
-  dragStartGraphRef.current = null;
-};
+  const handleNodeDragEnd = (didMove: boolean) => {
+    if (didMove && dragStartGraphRef.current) {
+      commitSnapshot(dragStartGraphRef.current);
+    }
+    dragStartGraphRef.current = null;
+  };
 
   const handleRenameNode = (nodeId: string, label: string) => {
     setGraph((prev) => ({
       ...prev,
       nodes: prev.nodes.map((node) =>
         node.id === nodeId ? { ...node, label } : node
+      ),
+    }));
+  };
+
+  const handleUpdateNode = (
+    nodeId: string,
+    updates: Partial<Pick<FlowNode, 'label' | 'nodeType' | 'description' | 'color'>>
+  ) => {
+    setGraph((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((node) =>
+        node.id === nodeId ? { ...node, ...updates } : node
       ),
     }));
   };
@@ -275,6 +333,8 @@ const handleNodeDragEnd = (didMove: boolean) => {
           return;
         }
 
+        setActiveStepIndex(null);
+        setExecutionSteps([]);
         setGraph(() => parsed);
         setActiveFlowId(null);
         setActiveFlowName(file.name.replace(/\.json$/i, ''));
@@ -290,6 +350,13 @@ const handleNodeDragEnd = (didMove: boolean) => {
     e.target.value = '';
   };
 
+  const currentStep =
+    activeStepIndex !== null ? executionSteps[activeStepIndex] ?? null : null;
+  const selectedNode =
+    selection?.type === 'node'
+      ? graph.nodes.find((n) => n.id === selection.id) ?? null
+      : null;
+
   return (
     <div className="relative h-dvh w-screen overflow-hidden">
       <div className="absolute top-3 left-3 z-10 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-2 shadow-lg backdrop-blur">
@@ -299,6 +366,28 @@ const handleNodeDragEnd = (didMove: boolean) => {
         >
           <Plus className="h-4 w-4" />
           Add Node
+        </button>
+
+        <button
+          onClick={handleToggleSimulation}
+          disabled={graph.nodes.length === 0}
+          className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-40 ${
+            activeStepIndex !== null
+              ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+              : 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+          }`}
+        >
+          {activeStepIndex !== null ? (
+            <>
+              <Square className="h-3.5 w-3.5 fill-current" />
+              <span>Stop</span>
+            </>
+          ) : (
+            <>
+              <Play className="h-3.5 w-3.5 fill-current" />
+              <span>Run</span>
+            </>
+          )}
         </button>
 
         <button
@@ -403,7 +492,28 @@ const handleNodeDragEnd = (didMove: boolean) => {
         onRenameNode={handleRenameNode}
         onConnect={handleConnect}
         onViewportChange={setViewport}
+        activeNodeId={currentStep?.nodeId ?? null}
+        activeEdgeIds={currentStep?.incomingEdgeIds ?? []}
       />
+
+      {selectedNode && activeStepIndex === null && (
+        <NodeInspectorPanel
+          node={selectedNode}
+          onUpdateNode={handleUpdateNode}
+          onDeleteNode={handleDeleteSelected}
+          onClose={() => setSelection(null)}
+        />
+      )}
+
+      {currentStep && (
+        <div className="fixed bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-500/40 bg-slate-900/95 px-4 py-2 text-xs font-medium text-emerald-300 shadow-xl backdrop-blur">
+          <span className="h-2 w-2 animate-ping rounded-full bg-emerald-400" />
+          <span>
+            Step {(activeStepIndex ?? 0) + 1}/{executionSteps.length}:{' '}
+            {currentStep.nodeLabel}
+          </span>
+        </div>
+      )}
 
       <SavedFlowsModal
         isOpen={isFlowsModalOpen}
@@ -416,6 +526,8 @@ const handleNodeDragEnd = (didMove: boolean) => {
           setActiveFlowName(name);
         }}
         onLoadFlow={({ id, name, graph: loadedGraph }) => {
+          setActiveStepIndex(null);
+          setExecutionSteps([]);
           setGraph(() => loadedGraph);
           setActiveFlowId(id);
           setActiveFlowName(name);

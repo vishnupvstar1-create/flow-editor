@@ -1,3 +1,5 @@
+export type NodeType = 'trigger' | 'action' | 'condition' | 'output';
+
 export interface Position {
   x: number;
   y: number;
@@ -13,6 +15,9 @@ export interface FlowNode {
   position: Position;
   width: number;
   height: number;
+  nodeType?: NodeType;
+  description?: string;
+  color?: string;
 }
 
 export interface FlowEdge {
@@ -23,15 +28,15 @@ export interface FlowEdge {
   targetPort?: InputPortSide;
 }
 
+export interface GraphState {
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+}
+
 export interface Viewport {
   x: number;
   y: number;
   zoom: number;
-}
-
-export interface GraphState {
-  nodes: FlowNode[];
-  edges: FlowEdge[];
 }
 
 export type Selection =
